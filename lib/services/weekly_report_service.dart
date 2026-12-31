@@ -24,7 +24,7 @@ class WeeklyReportService {
   }) async {
     // Prepare logs in the format expected by the backend
     final logsJson = logs.map((log) => {
-      'app_name': log.appName,
+      'app_name': log.appName ?? 'Unspecified',
       'category': log.category.name,
       'duration_minutes': log.screenTime,
       'timestamp': log.timestamp.toIso8601String(),
