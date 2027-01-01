@@ -196,14 +196,11 @@ class _ChildProfileScreenState extends ConsumerState<ChildProfileScreen> {
   }
 
   Widget _buildScreenTimeCard() {
-    // BOLT OPTIMIZATION: Consolidate 3 linear traversals (.fold and two .map calls)
-    // into a single-pass O(N) loop to accumulate total hours and build chart sections + legends concurrently.
     double totalHours = 0;
     final sections = <PieChartSectionData>[];
     final legendWidgets = <Widget>[];
 
-    for (int i = 0; i < _screenTimeData.length; i++) {
-      final d = _screenTimeData[i];
+    for (final d in _screenTimeData) {
       final hours = d['hours'] as double;
       final color = d['color'] as Color;
       final category = d['category'] as String;

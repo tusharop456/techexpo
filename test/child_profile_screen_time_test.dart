@@ -44,11 +44,14 @@ void main() {
     expect(find.text('0.8h'), findsOneWidget);
     expect(find.text('0.5h'), findsOneWidget);
 
-    // Verify PieChart exists and has 5 sections
-    final pieChartFinder = find.byType(PieChart);
-    expect(pieChartFinder, findsWidgets);
-
-    final pieChartWidget = tester.widgetList<PieChart>(pieChartFinder).first;
-    expect(pieChartWidget.data.sections.length, 5);
+    // The risk gauge can also render a pie chart.
+    final screenTimeCharts = tester
+        .widgetList<PieChart>(find.byType(PieChart))
+        .where((chart) => chart.data.sections.length == 5);
+    expect(screenTimeCharts, hasLength(1));
+    expect(
+      screenTimeCharts.single.data.sections.map((section) => section.value),
+      orderedEquals([2.5, 1.8, 1.2, 0.8, 0.5]),
+    );
   });
 }
