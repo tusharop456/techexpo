@@ -196,13 +196,11 @@ class _ChildProfileScreenState extends ConsumerState<ChildProfileScreen> {
   }
 
   Widget _buildScreenTimeCard() {
-    // Single-pass O(N) loop to compute total hours, pie sections, and legend widgets concurrently
     double totalHours = 0;
     final sections = <PieChartSectionData>[];
     final legendWidgets = <Widget>[];
 
-    for (int i = 0; i < _screenTimeData.length; i++) {
-      final d = _screenTimeData[i];
+    for (final d in _screenTimeData) {
       final hours = d['hours'] as double;
       final color = d['color'] as Color;
       final category = d['category'] as String;
