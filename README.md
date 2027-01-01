@@ -16,7 +16,7 @@ A Flutter prototype for exploring screen-time trends, reviewing alerts and exper
 | Screen-time suggestions | The UI sends a demo name, age and usage data to `/screentime/suggest`. The Python service includes a Groq inference path. |
 | Alerts | The [WebSocket client](lib/services/realtime_alert_service.dart) uses a fixed demo parent ID and reconnects after disconnects. Live delivery depends on the backend. |
 
-[Startup](lib/main.dart) loads a bundled environment file, checks backend health and attempts a WebSocket connection. Local computations and stored data do not intrinsically require inference. A running dashboard does not establish that the backend, model or live alert connection works.
+[Startup](lib/main.dart) checks backend health and attempts a WebSocket connection. Local computations and stored data do not intrinsically require inference. A running dashboard does not establish that the backend, model or live alert connection works.
 
 ### What the score means
 
@@ -37,37 +37,31 @@ $python = '.\.venv\Scripts\python.exe'
 
 In a second terminal, run `Invoke-RestMethod http://127.0.0.1:8000/health`. The expected status is `online`. This checks FastAPI reachability only. [Backend requirements](backend/requirements.txt) are unpinned.
 
-The [Python implementation](backend/main.py) uses the Groq client despite the name of the [Flutter insight service](lib/services/gemini_insight_service.dart). Remote generation requires a configured provider and can consume quota. Supply any authorized `GROQ_API_KEY` to the backend process alone. Keep the Flutter asset free of secrets.
+The [Python implementation](backend/main.py) uses the Groq client despite the name of the [Flutter insight service](lib/services/gemini_insight_service.dart). Remote generation requires a configured provider and can consume quota. Supply any authorized `GROQ_API_KEY` to the backend process alone. The Flutter bundle requires no `.env`. Run `& $python -m unittest backend.test_contracts -v` to check the routes in process with a fake provider.
 
 ## Prepare the Flutter client
 
-Use a Flutter SDK with the appropriate native desktop toolchain. The [lockfile](pubspec.lock) specifies Flutter 3.38.4 or later and Dart 3.10.3 through 3.x. SDK-pinned test packages can prevent a newer release from reproducing this resolution.
+Tested on Windows with Flutter 3.50.3, Dart 3.14.3 and the Visual Studio desktop toolchain. The [resolved dependencies](pubspec.lock) require Dart 3.13 or later within 3.x. Use the tested SDK because Flutter pins test packages. Generated [Drift code](lib/data/database/app_database.g.dart) is tracked.
 
 ```powershell
 flutter --version
 flutter doctor
 flutter pub get --enforce-lockfile
-```
-
-**Compatibility issue.** Flutter 3.50.3 with Dart 3.14.3 requested seven package changes and rejected the frozen lockfile. Stop if resolution fails. A compatible SDK or a separately reviewed dependency update is needed before the next steps. This checkout has no confirmed green Flutter build on that SDK.
-
-After a successful resolution, the [asset manifest](pubspec.yaml) requires a root `.env`. Use a non-secret entry, even when evaluating locally. Generated [Drift code](lib/data/database/app_database.g.dart) is already tracked.
-
-```powershell
-if (!(Test-Path .env)) { 'DEMO_MODE=synthetic' | Set-Content -Encoding ascii .env }
 flutter test --no-pub
+flutter build windows --debug --no-pub
 flutter devices
 flutter run --no-pub -d windows
 ```
 
-The sample entry only satisfies the file loader. It does not switch off networking or enforce synthetic data. The Windows command assumes a configured Windows target. The database directly imports `dart:io` and `drift/native.dart`. A Chrome launch needs a web-compatible storage path. On a physical phone, `localhost:8000` refers to the phone itself.
+The Windows command assumes a configured Windows target. The database directly imports `dart:io` and `drift/native.dart`. A Chrome launch needs a web-compatible storage path. On a physical phone, `localhost:8000` refers to the phone itself.
 
 [Batch-query tests](test/insights_batch_test.dart), [insight loading](test/insights_loading_test.dart), [chart tests](test/category_chart_test.dart) and the [widget smoke test](test/widget_test.dart) cover separate layers. The smoke test builds a widget tree directly and skips the normal startup path.
 
 ## Integration and privacy limits
 
-- The Dart client requests `/insights/generate`, which the current FastAPI app does not register. The client can return local insights on failure. The backend also registers `/reports/weekly` twice. Reconcile these contracts before relying on remote results.
-- The prototype uses plain HTTP and WebSockets, broad CORS settings and a shared demo identity. Keep it on a private development machine. Do not expose it as a family monitoring service.
+- During a demo refresh the [insight client](lib/services/gemini_insight_service.dart) checks the `insights_enabled` health flag before sending today's app names, categories, durations and timestamps to `/insights/generate`. A configured backend can forward these fields to Groq. If unavailable, malformed or empty, the remote summary is omitted and local insights remain. See the [mock HTTP tests](test/remote_insights_test.dart).
+- The single `/reports/weekly` handler groups the supplied logs by day. With no provider it returns a labeled demo summary and an illustrative score. The average assumes seven days. Category trends are placeholders. The Flutter report screen still needs a running backend.
+- Plain HTTP and WebSockets, a shared demo identity and unauthenticated endpoints limit this prototype to private local use. The supplied runner binds to loopback.
 - Use invented activity counts, fictional profiles and generated text. Keep personal messages, contact lists, production credentials and real family records out of test runs, screenshots and logs. Local storage by itself provides no guarantee of confidentiality.
 
 No standalone project license is included. Confirm redistribution terms with the maintainer.

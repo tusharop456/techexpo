@@ -6,8 +6,9 @@ import 'insights_engine.dart';
 
 /// Service for generating AI-powered insights using backend API
 class GeminiInsightService {
-  // Backend server URL - set to your laptop's IP address
-  // Change this IP if your network changes
+  GeminiInsightService({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
   static const String _backendBaseUrl = 'http://localhost:8000';
   
   bool _isInitialized = false;
@@ -17,11 +18,12 @@ class GeminiInsightService {
   Future<void> initialize() async {
     try {
       // Check if backend is reachable
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse('$_backendBaseUrl/health'),
       ).timeout(const Duration(seconds: 5));
       
-      _backendAvailable = response.statusCode == 200;
+      _backendAvailable = response.statusCode == 200 &&
+          jsonDecode(response.body)['insights_enabled'] == true;
       _isInitialized = true;
       
       if (_backendAvailable) {
@@ -57,7 +59,7 @@ class GeminiInsightService {
     );
     
     // If API is not configured, return local insights
-    if (!isConfigured) {
+    if (!isConfigured || todayData.isEmpty) {
       return localInsights;
     }
     
@@ -69,7 +71,7 @@ class GeminiInsightService {
       return [...localInsights, ...backendInsights];
     } catch (e) {
       // Log error and fallback to local insights
-      debugPrint('Backend API error: $e');
+      debugPrint('Remote insight unavailable. Using local results.');
       return localInsights;
     }
   }
@@ -80,13 +82,13 @@ class GeminiInsightService {
   Future<List<Insight>> _callBackendApi(String childId, String childName, List<ActivityLog> todayData) async {
     // Prepare logs in the format expected by the backend
     final logs = todayData.map((log) => {
-      'app_name': log.appName,
+      'app_name': log.appName ?? 'Unspecified',
       'category': log.category.name,
       'duration_minutes': log.screenTime,
       'timestamp': log.timestamp.toIso8601String(),
     }).toList();
 
-    final response = await http.post(
+    final response = await _client.post(
       Uri.parse('$_backendBaseUrl/insights/generate'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'logs': logs}),
@@ -97,7 +99,8 @@ class GeminiInsightService {
     }
     
     final data = jsonDecode(response.body);
-    final summary = data['summary'] as String;
+    final summary = (data['summary'] as String).trim();
+    if (summary.isEmpty) return [];
     
     // Return as a single insight with the full summary
     return [
