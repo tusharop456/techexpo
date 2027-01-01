@@ -4,6 +4,44 @@ A Flutter prototype for exploring screen-time trends, reviewing alerts and exper
 
 **Use synthetic records only.** This project demonstrates software workflows. Its risk scores and generated suggestions have no established validity for making decisions about a child.
 
+## From screen time to a weekly report
+
+[![Windows analytics dashboard with family risk gauge, weekly activity and category bars](docs/assets/dashboard.webp)](docs/assets/walkthrough.mp4)
+
+**[Watch the Windows walkthrough](docs/assets/walkthrough.mp4)** · [Animated preview](docs/assets/preview.gif)
+
+This capture uses a disposable database with fictional profiles, activity and alerts. The dashboard averages sample risk values of 25, 65 and 15 to show 35. The weekly bars and screen-time cards use demonstration values. The local insight uses separate activity records. The “Live” and “AI” labels in the interface do not establish remote inference. No provider key was configured.
+
+<details>
+<summary>Explore the desktop workflow</summary>
+
+![Family overview with a locally calculated usage spike](docs/assets/family.webp)
+![Screen time by category and day](docs/assets/time.webp)
+![Scheduled screen time rules and quick modes](docs/assets/rules.webp)
+![Two synthetic pending alerts and a resolved alert](docs/assets/alerts.webp)
+![Weekly report returned by local FastAPI using synthetic logs](docs/assets/report.webp)
+
+</details>
+
+### Where processing happens
+
+```mermaid
+flowchart TD
+  subgraph Device
+    U[Flutter screens] <--> P[Riverpod providers]
+    P <--> D[(Drift and SQLite)]
+    P --> I[Local daily insights]
+    I --> U
+    S[Built-in demo values] --> U
+  end
+  U -->|Profile and weekly activity| A[FastAPI]
+  A -->|Summary or local demo fallback| U
+  A -->|WebSocket alerts| U
+  A -->|Optional configured inference| G[Groq]
+```
+
+The capture used a loopback backend. The weekly report sends profile and activity fields to that process even when generation falls back to a local summary. With inference enabled, selected information can leave the machine.
+
 ## Which parts need a connection?
 
 | Path | Processing and data boundary |
