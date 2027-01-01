@@ -196,10 +196,9 @@ class _ChildProfileScreenState extends ConsumerState<ChildProfileScreen> {
   }
 
   Widget _buildScreenTimeCard() {
-    // BOLT OPTIMIZATION: Consolidate totalHours fold and 2 separate .map calls into a single-pass O(N) loop
-    double totalHours = 0.0;
-    final List<PieChartSectionData> sections = [];
-    final List<Widget> legendWidgets = [];
+    double totalHours = 0;
+    final sections = <PieChartSectionData>[];
+    final legendWidgets = <Widget>[];
 
     for (final d in _screenTimeData) {
       final hours = d['hours'] as double;
