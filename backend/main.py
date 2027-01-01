@@ -11,14 +11,14 @@ from collections import defaultdict
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import asyncio
 from groq import Groq
 
 # Load environment variables
 load_dotenv()
 
-# Configure Groq API (FREE and FAST!)
+# Optional provider for connected features
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
@@ -30,11 +30,11 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Enable CORS for Flutter app access from different devices
+# Native clients do not require cross-origin browser access.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -45,7 +45,7 @@ class ActivityLog(BaseModel):
     """Represents a single activity log entry"""
     app_name: str
     category: str
-    duration_minutes: int
+    duration_minutes: int = Field(ge=0)
     timestamp: str
 
 
@@ -62,72 +62,7 @@ class InsightsResponse(BaseModel):
 class HealthResponse(BaseModel):
     """Health check response"""
     status: str
-
-
-# ============ Weekly Report Models ============
-
-class ChildInfo(BaseModel):
-    """Child information for the report"""
-    child_id: str
-    child_name: str
-    age: int = 10  # Optional, default 10
-
-
-class DailyStats(BaseModel):
-    """Stats for a single day"""
-    date: str
-    total_minutes: int
-    category_breakdown: dict  # {"gaming": 60, "education": 30, ...}
-
-
-class WeeklyReportRequest(BaseModel):
-    """Request body for weekly report generation"""
-    child: ChildInfo
-    logs: List[ActivityLog]
-    week_start: str  # ISO date string
-    week_end: str
-
-
-class TopApp(BaseModel):
-    """Top app usage data"""
-    app_name: str
-    category: str
-    total_minutes: int
-    percentage: float
-
-
-class CategoryStat(BaseModel):
-    """Category statistics"""
-    name: str
-    total_minutes: int
-    percentage: float
-    trend: str  # "up", "down", "stable"
-
-
-class WeeklyReportResponse(BaseModel):
-    """Comprehensive weekly report response"""
-    # Basic info
-    child_name: str
-    week_start: str
-    week_end: str
-    generated_at: str
-    
-    # Stats
-    total_screen_time_minutes: int
-    daily_average_minutes: int
-    safety_score: int  # 1-100
-    
-    # Breakdowns
-    daily_stats: List[DailyStats]
-    top_apps: List[TopApp]
-    category_stats: List[CategoryStat]
-    
-    # AI-generated content
-    executive_summary: str
-    key_observations: List[str]
-    concerns: List[str]
-    positive_highlights: List[str]
-    recommendations: List[str]
+    insights_enabled: bool
 
 
 # ============ Content Scanner Models ============
@@ -269,7 +204,7 @@ Return ONLY valid JSON, no additional text."""
         return _get_demo_scan_response(request.content)
     except Exception as e:
         # Fallback to demo response when API fails
-        print(f"⚠️ API failed, using demo mode: {str(e)}")
+        print("Provider unavailable. Using a local demo response.")
         return _get_demo_scan_response(request.content)
 
 
@@ -500,7 +435,7 @@ Return ONLY valid JSON."""
         return _get_demo_screentime_response(request)
     except Exception as e:
         # Fallback to demo response when API fails
-        print(f"⚠️ API failed, using demo mode: {str(e)}")
+        print("Provider unavailable. Using a local demo response.")
         return _get_demo_screentime_response(request)
 
 
@@ -567,7 +502,7 @@ async def health_check():
     Health check endpoint to verify server connectivity.
     Returns online status.
     """
-    return {"status": "online"}
+    return {"status": "online", "insights_enabled": groq_client is not None}
 
 
 # ============ Weekly Reports ============
@@ -578,17 +513,10 @@ class ChildInfo(BaseModel):
     child_name: str
     age: int
 
-class LogEntry(BaseModel):
-    """Activity log entry"""
-    app_name: str
-    category: str
-    duration_minutes: int
-    timestamp: str
-
 class WeeklyReportRequest(BaseModel):
     """Request for weekly report generation - matches Flutter service"""
     child: ChildInfo
-    logs: List[LogEntry]
+    logs: List[ActivityLog]
     week_start: str  # ISO date string
     week_end: str
 
@@ -629,7 +557,7 @@ class WeeklyReportResponse(BaseModel):
     recommendations: List[str]
 
 @app.post("/reports/weekly", response_model=WeeklyReportResponse)
-async def generate_weekly_report(request: WeeklyReportRequest):
+def generate_weekly_report(request: WeeklyReportRequest):
     """
     Generate AI-powered weekly activity report for a child.
     """
@@ -665,15 +593,15 @@ async def generate_weekly_report(request: WeeklyReportRequest):
             trend="stable"
         ))
     
-    # Simple daily stats (demo)
+    days = defaultdict(lambda: defaultdict(int))
+    for log in request.logs:
+        day = log.timestamp.split("T", 1)[0]
+        days[day][log.category] += log.duration_minutes
     daily_stats = [
-        DailyStatsResponse(
-            date=request.week_start,
-            total_minutes=daily_avg,
-            category_breakdown={"general": daily_avg}
-        )
+        DailyStatsResponse(date=day, total_minutes=sum(values.values()), category_breakdown=dict(values))
+        for day, values in sorted(days.items())
     ]
-    
+
     # Use AI or demo
     if not groq_client:
         return _get_demo_weekly_report_full(request, total_minutes, daily_avg, top_apps, category_stats, daily_stats)
@@ -738,8 +666,8 @@ Return ONLY valid JSON."""
             recommendations=result.get("recommendations", [])
         )
         
-    except Exception as e:
-        print(f"⚠️ API failed, using demo mode: {str(e)}")
+    except Exception:
+        print("Provider unavailable. Using a local demo response.")
         return _get_demo_weekly_report_full(request, total_minutes, daily_avg, top_apps, category_stats, daily_stats)
 
 
@@ -765,46 +693,20 @@ def _get_demo_weekly_report_full(request, total_minutes, daily_avg, top_apps, ca
         daily_stats=daily_stats,
         top_apps=top_apps,
         category_stats=category_stats,
-        executive_summary=f"{request.child.child_name} used screens for {hours:.1f} hours this week, averaging {daily_avg} minutes per day. {'This is within healthy limits.' if safety_score >= 70 else 'Consider reducing screen time.'}",
-        key_observations=[
-            "Consistent usage patterns throughout the week",
-            "Good mix of educational and entertainment content",
-            f"Peak usage typically occurs in the evening hours"
-        ],
-        concerns=[
-            f"Screen time slightly above recommended for {age}-year-olds"
-        ] if safety_score < 70 else [],
-        positive_highlights=[
-            "Educational content makes up a good portion of usage",
-            "Bedtime limits appear to be respected",
-            "No concerning content detected"
-        ],
-        recommendations=[
-            "Set 30-minute breaks between long sessions",
-            "Encourage outdoor activities to balance screen time",
-            "Review top apps together weekly"
-        ]
+        executive_summary=f"Local demo summary: {total_minutes} recorded minutes. The score is illustrative.",
+        key_observations=[f"Daily average over seven days: {daily_avg} minutes."],
+        concerns=[],
+        positive_highlights=[],
+        recommendations=[],
     )
 
 
-
-
-async def generate_insights(request: InsightsRequest):
-    """
-    Generate AI-powered insights from activity logs using Google Gemini.
-    
-    Args:
-        request: InsightsRequest containing a list of activity logs
-        
-    Returns:
-        InsightsResponse with the generated summary string
-    """
+@app.post("/insights/generate", response_model=InsightsResponse)
+def generate_insights(request: InsightsRequest):
+    """Return a provider summary only when explicitly configured."""
     if not groq_client:
-        raise HTTPException(
-            status_code=500,
-            detail="GROQ_API_KEY not configured. Please set it in .env file."
-        )
-    
+        raise HTTPException(status_code=503, detail="Remote insights unavailable.")
+
     if not request.logs:
         raise HTTPException(
             status_code=400,
@@ -845,209 +747,11 @@ Keep the tone supportive and constructive, not alarmist."""
         )
         
         summary = chat_completion.choices[0].message.content.strip()
-        
-        return {"summary": summary}
-        
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to generate insights: {str(e)}"
-        )
-
-
-# ============ Weekly Report Endpoint ============
-
-@app.post("/reports/weekly", response_model=WeeklyReportResponse)
-async def generate_weekly_report(request: WeeklyReportRequest):
-    """
-    Generate a comprehensive weekly report with AI-powered insights.
-    
-    This endpoint analyzes 7 days of activity logs and produces a detailed
-    report including safety score, category breakdown, and recommendations.
-    """
-    if not groq_client:
-        raise HTTPException(
-            status_code=500,
-            detail="GROQ_API_KEY not configured. Please set it in .env file."
-        )
-    
-    if not request.logs:
-        raise HTTPException(
-            status_code=400,
-            detail="No activity logs provided."
-        )
-    
-    try:
-        child_name = request.child.child_name
-        logs = request.logs
-        
-        # ========== Calculate Statistics ==========
-        
-        # Total screen time
-        total_minutes = sum(log.duration_minutes for log in logs)
-        daily_average = total_minutes // 7 if total_minutes > 0 else 0
-        
-        # Daily breakdown
-        daily_data = defaultdict(lambda: {"total": 0, "categories": defaultdict(int)})
-        for log in logs:
-            # Extract date from timestamp
-            date_str = log.timestamp.split("T")[0] if "T" in log.timestamp else log.timestamp[:10]
-            daily_data[date_str]["total"] += log.duration_minutes
-            daily_data[date_str]["categories"][log.category] += log.duration_minutes
-        
-        daily_stats = [
-            DailyStats(
-                date=date,
-                total_minutes=data["total"],
-                category_breakdown=dict(data["categories"])
-            )
-            for date, data in sorted(daily_data.items())
-        ]
-        
-        # Top apps
-        app_usage = defaultdict(lambda: {"minutes": 0, "category": ""})
-        for log in logs:
-            app_usage[log.app_name]["minutes"] += log.duration_minutes
-            app_usage[log.app_name]["category"] = log.category
-        
-        sorted_apps = sorted(app_usage.items(), key=lambda x: x[1]["minutes"], reverse=True)[:5]
-        top_apps = [
-            TopApp(
-                app_name=app_name,
-                category=data["category"],
-                total_minutes=data["minutes"],
-                percentage=round(data["minutes"] / total_minutes * 100, 1) if total_minutes > 0 else 0
-            )
-            for app_name, data in sorted_apps
-        ]
-        
-        # Category stats
-        category_totals = defaultdict(int)
-        for log in logs:
-            category_totals[log.category] += log.duration_minutes
-        
-        category_stats = [
-            CategoryStat(
-                name=category,
-                total_minutes=minutes,
-                percentage=round(minutes / total_minutes * 100, 1) if total_minutes > 0 else 0,
-                trend="stable"  # In future, compare with previous week
-            )
-            for category, minutes in sorted(category_totals.items(), key=lambda x: x[1], reverse=True)
-        ]
-        
-        # Calculate safety score (simple heuristic)
-        education_pct = next((c.percentage for c in category_stats if c.name.lower() in ["education", "educational"]), 0)
-        gaming_pct = next((c.percentage for c in category_stats if c.name.lower() in ["gaming", "games"]), 0)
-        social_pct = next((c.percentage for c in category_stats if c.name.lower() in ["social", "social media"]), 0)
-        
-        # Base score
-        safety_score = 70
-        # Boost for education
-        safety_score += min(education_pct * 0.5, 15)
-        # Reduce for excessive gaming
-        if gaming_pct > 40:
-            safety_score -= (gaming_pct - 40) * 0.5
-        # Reduce for excessive social media
-        if social_pct > 30:
-            safety_score -= (social_pct - 30) * 0.3
-        # Bonus for balanced usage
-        if daily_average <= 120:  # 2 hours or less
-            safety_score += 10
-        elif daily_average > 240:  # More than 4 hours
-            safety_score -= 10
-        
-        safety_score = max(20, min(100, int(safety_score)))
-        
-        # ========== Generate AI Content ==========
-        
-        # Format data for AI prompt
-        logs_summary = "\n".join([
-            f"- {log.app_name} ({log.category}): {log.duration_minutes} min"
-            for log in logs[:50]  # Limit to avoid token limits
-        ])
-        
-        category_summary = "\n".join([
-            f"- {cat.name}: {cat.total_minutes} min ({cat.percentage}%)"
-            for cat in category_stats
-        ])
-        
-        prompt = f"""You are a child safety and digital wellness expert creating a weekly report for parents.
-
-CHILD: {child_name} (Age: {request.child.age})
-WEEK: {request.week_start} to {request.week_end}
-
-TOTAL SCREEN TIME: {total_minutes} minutes ({daily_average} min/day average)
-SAFETY SCORE: {safety_score}/100
-
-CATEGORY BREAKDOWN:
-{category_summary}
-
-SAMPLE ACTIVITIES:
-{logs_summary}
-
-Generate the following in JSON format:
-{{
-  "executive_summary": "2-3 sentence overview of the week's digital activity",
-  "key_observations": ["3-4 bullet points of notable patterns"],
-  "concerns": ["1-2 areas parents should monitor, or empty if none"],
-  "positive_highlights": ["2-3 positive behaviors observed"],
-  "recommendations": ["3-4 actionable tips for parents"]
-}}
-
-Keep the tone supportive and constructive. Be specific to this child's data."""
-
-        # Generate using Groq
-        chat_completion = groq_client.chat.completions.create(
-            messages=[
-                {"role": "system", "content": "You are an AI assistant analyzing children's digital activity. Respond only with valid JSON."},
-                {"role": "user", "content": prompt}
-            ],
-            model="llama-3.3-70b-versatile",
-            temperature=0.7,
-            max_tokens=1500
-        )
-        
-        # Parse AI response
-        ai_text = chat_completion.choices[0].message.content.strip()
-        
-        # Extract JSON from response
-        if "```json" in ai_text:
-            ai_text = ai_text.split("```json")[1].split("```")[0].strip()
-        elif "```" in ai_text:
-            ai_text = ai_text.split("```")[1].split("```")[0].strip()
-        
-        ai_data = json.loads(ai_text)
-        
-        # Build response
-        return WeeklyReportResponse(
-            child_name=child_name,
-            week_start=request.week_start,
-            week_end=request.week_end,
-            generated_at=datetime.now().isoformat(),
-            total_screen_time_minutes=total_minutes,
-            daily_average_minutes=daily_average,
-            safety_score=safety_score,
-            daily_stats=daily_stats,
-            top_apps=top_apps,
-            category_stats=category_stats,
-            executive_summary=ai_data.get("executive_summary", "Report generated successfully."),
-            key_observations=ai_data.get("key_observations", []),
-            concerns=ai_data.get("concerns", []),
-            positive_highlights=ai_data.get("positive_highlights", []),
-            recommendations=ai_data.get("recommendations", [])
-        )
-        
-    except json.JSONDecodeError as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to parse AI response: {str(e)}"
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to generate weekly report: {str(e)}"
-        )
+        if not summary:
+            raise ValueError("Empty summary")
+        return InsightsResponse(summary=summary)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Could not generate insights.") from None
 
 
 # ============ Real-time Alerts (WebSocket) ============
@@ -1062,7 +766,7 @@ class ConnectionManager:
         if parent_id not in self.active_connections:
             self.active_connections[parent_id] = []
         self.active_connections[parent_id].append(websocket)
-        print(f"✅ WebSocket connected: {parent_id}")
+        print("WebSocket connected.")
     
     def disconnect(self, websocket: WebSocket, parent_id: str):
         if parent_id in self.active_connections:
@@ -1070,7 +774,7 @@ class ConnectionManager:
                 self.active_connections[parent_id].remove(websocket)
             if not self.active_connections[parent_id]:
                 del self.active_connections[parent_id]
-        print(f"❌ WebSocket disconnected: {parent_id}")
+        print("WebSocket disconnected.")
     
     async def broadcast_to_parent(self, parent_id: str, message: dict):
         """Send alert to all connected clients for a specific parent"""
@@ -1078,8 +782,8 @@ class ConnectionManager:
             for connection in self.active_connections[parent_id]:
                 try:
                     await connection.send_json(message)
-                except Exception as e:
-                    print(f"Failed to send to {parent_id}: {e}")
+                except Exception:
+                    print("WebSocket delivery failed.")
     
     async def broadcast_all(self, message: dict):
         """Send alert to all connected clients"""
@@ -1087,8 +791,8 @@ class ConnectionManager:
             for connection in connections:
                 try:
                     await connection.send_json(message)
-                except Exception as e:
-                    print(f"Failed to send to {parent_id}: {e}")
+                except Exception:
+                    print("WebSocket delivery failed.")
 
 
 manager = ConnectionManager()
@@ -1160,7 +864,7 @@ async def trigger_alert(request: AlertTriggerRequest):
     # Broadcast to all connected clients (for demo)
     await manager.broadcast_all(alert_data)
     
-    print(f"🔔 Alert triggered: {request.title}")
+    print("Demo alert triggered.")
     
     return AlertResponse(
         **alert_data,
