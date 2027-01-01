@@ -1,12 +1,33 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:child_safety_monitor/screens/child_profile/child_profile_screen.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:child_safety_monitor/screens/child_profile/child_profile_screen.dart';
+import 'package:child_safety_monitor/providers/app_state.dart';
+import 'package:child_safety_monitor/data/models/app_models.dart';
+
+class _FakeChildrenNotifier extends ChildrenNotifier {
+  _FakeChildrenNotifier(List<ChildModel> initial) {
+    state = initial;
+  }
+}
+
+class _FakeAlertsNotifier extends AlertsNotifier {
+  _FakeAlertsNotifier(List<AlertModel> initial) {
+    state = initial;
+  }
+}
 
 void main() {
-  testWidgets('ChildProfileScreen renders screen time section correctly', (WidgetTester tester) async {
-    // Set a wide screen size (desktop layout) as expected by the dashboard and profile views
+  testWidgets('ChildProfileScreen renders screen time section with isolated provider data', (WidgetTester tester) async {
+    final testChild = ChildModel(
+      id: 'test_child',
+      name: 'Test Child',
+      riskLevel: 25,
+      lastActive: DateTime(2026, 1, 1),
+      deviceName: 'Pixel 7',
+    );
+
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -15,14 +36,18 @@ void main() {
     });
 
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: ChildProfileScreen(childId: 'child_1'),
-          ),
+      ProviderScope(
+        overrides: [
+          childrenProvider.overrideWith((ref) => _FakeChildrenNotifier([testChild])),
+          alertsProvider.overrideWith((ref) => _FakeAlertsNotifier([])),
+        ],
+        child: const MaterialApp(
+          home: ChildProfileScreen(childId: 'test_child'),
         ),
       ),
     );
+
+    expect(find.text('Test Child'), findsOneWidget);
 
     // Verify Screen Time Today title
     expect(find.text('Screen Time Today'), findsOneWidget);
